@@ -5,6 +5,7 @@ import { Layout } from '../../components/Layout';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../firebase';
 import { collection, query, where, getDocs, getDoc, addDoc, deleteDoc, doc } from 'firebase/firestore';
+import { safeImageSrc } from '../../safe-url';
 
 const C = { primary: '#C4623F', dark: '#1A2B3C', teal: '#2A9D8F', bg: '#F5F0E8' };
 
@@ -124,7 +125,7 @@ export default function Portfolio() {
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             {items.map(item => (
               <div key={item.id} className="relative group rounded-2xl overflow-hidden shadow-sm aspect-square">
-                <img src={item.url} alt={item.caption} className="w-full h-full object-cover" />
+                <img src={safeImageSrc(item.url)} alt={item.caption} className="w-full h-full object-cover" />
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-end p-3">
                   <p className="text-white text-xs text-center mb-2 leading-tight">{item.caption}</p>
                   <button
