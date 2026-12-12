@@ -6,6 +6,7 @@ Filipino tailoring marketplace — React 18 + Vite + Tailwind CSS v4 + Firebase 
 
 - Prereq: Node 20+.
 - `npm install` then `npm run dev` (Vite dev server).
+- Copy `.env.example` to `.env.local` and set `VITE_FIREBASE_API_KEY` (Firebase console → Project settings → General) before dev/build.
 - `npm run build` outputs to `dist/` (Firebase Hosting public dir).
 - Firebase client config lives in `src/app/firebase.ts` (project `sewsera`).
 
