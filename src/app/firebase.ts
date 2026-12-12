@@ -4,7 +4,7 @@ import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyBAHV_Pl3CCSCP_G5BdZwVJKH1UPx1J514",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: "sewsera.firebaseapp.com",
   projectId: "sewsera",
   storageBucket: "sewsera.firebasestorage.app",
