@@ -10,14 +10,12 @@ Filipino tailoring marketplace — React 18 + Vite + Tailwind CSS v4 + Firebase 
 - `npm run build` outputs to `dist/` (Firebase Hosting public dir).
 - Firebase client config lives in `src/app/firebase.ts` (project `sewsera`).
 
-## Signup email verification (OTP)
+## Signup email verification
 
-- Email/password signups must enter a 6-digit code emailed to them before entering the app; page is `/auth/verify-otp`.
-- Delivery uses EmailJS (free tier) from the browser; no backend or Cloud Functions.
-- Setup: copy `.env.example` to `.env.local` and fill `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID`, and `VITE_EMAILJS_PUBLIC_KEY` from the EmailJS dashboard (add an email service and a template).
-- The EmailJS template must include `{{otp_code}}`, `{{to_email}}`, `{{to_name}}`, and `{{app_name}}`, with "To email" set to `{{to_email}}`.
-- The code is stored SHA-256-hashed in `emailOtps/{uid}` with a 10-minute expiry and a 5-attempt limit; a successful check sets `users/{uid}.emailVerified = true`.
-- Without the three keys the verify page shows a setup warning and new signups cannot finish verification. Accounts created before this feature (no `emailVerified` field) are treated as verified.
+- Email/password signups must open the verification link Firebase Auth emails them before entering the app; page is `/auth/verify-otp`.
+- Verification is server-authoritative: Firebase Auth sets `emailVerified` on the Auth user, so the client cannot forge it. No backend or Cloud Functions, and no verification material is stored in Firestore.
+- The verify page auto-sends a link on load and can resend it (60s cooldown, `auth/too-many-requests` shown as "Please wait a bit…"); "I've verified my email" reloads the Auth user.
+- Firestore rules deny all access to the legacy OTP collection and no longer allow clients to write `users/{uid}.emailVerified`.
 - Vendors still see the pending-approval screen at signup and verify on their first login after admin approval.
 
 ## Roles

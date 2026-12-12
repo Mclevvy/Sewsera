@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Scissors, Eye, EyeOff, ArrowLeft, Loader2, CheckCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification, signOut } from 'firebase/auth';
 import { auth, db } from '../../firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import type { UserRole } from '../../context/AppContext';
@@ -46,9 +46,14 @@ export default function Signup() {
         phone,
         role,
         status: role === 'customer' ? 'approved' : 'pending',
-        emailVerified: false,
         createdAt: new Date(),
       });
+      // Firebase Auth owns the verified flag; a failure here is recoverable from the verify page.
+      try {
+        await sendEmailVerification(userCred.user);
+      } catch (err) {
+        console.error('Could not send verification email:', err);
+      }
       if (role === 'customer') {
         navigate('/auth/verify-otp', { replace: true });
         return;

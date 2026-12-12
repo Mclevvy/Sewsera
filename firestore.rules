@@ -34,7 +34,7 @@ service cloud.firestore {
           // can only touch these fields
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                'name', 'phone', 'location', 'avatarUrl', 'coverUrl', 'notifications', 'emailAlerts',
-               'status', 'documentsSubmitted', 'documentIds', 'submittedAt', 'emailVerified'
+               'status', 'documentsSubmitted', 'documentIds', 'submittedAt'
              ])
           // status: the only allowed change is back to "pending" (resubmitting documents)
           && (
@@ -59,9 +59,10 @@ service cloud.firestore {
       }
     }
 
-    // Email OTP codes (only the owner can read / write their own code doc)
+    // Legacy custom OTP collection: verification is handled by Firebase Auth, and clients
+    // no longer store OTP material here, so nobody may read or write it.
     match /emailOtps/{uid} {
-      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read, write: if false;
     }
 
     // Public listings: everyone signed in can read; only the admin can create / edit / remove

@@ -22,31 +22,28 @@ export default function Login() {
   const [error, setError] = useState('');
 
   // Helper: get role from Firestore or create default customer doc
-  const handleRedirect = async (uid: string, email: string | null, displayName: string | null, provider: 'password' | 'google') => {
+  const handleRedirect = async (uid: string, email: string | null, displayName: string | null, provider: 'password' | 'google', authEmailVerified: boolean) => {
     const userRef = doc(db, 'users', uid);
     const userSnap = await getDoc(userRef);
     let role: UserRole = 'customer';
     let status = 'approved';
-    let emailVerified: boolean | undefined;
-    
+    let docEmailVerified: boolean | undefined;
+
     if (!userSnap.exists()) {
       // FORCE create a document for Google/email login if missing.
-      // A missing doc on a password login means signup was interrupted, so keep it unverified.
       await setDoc(userRef, {
         uid,
         email: email || '',
         name: displayName || '',
         role: 'customer',
         status: 'approved',
-        ...(provider === 'password' ? { emailVerified: false } : {}),
         createdAt: new Date(),
       });
-      emailVerified = provider === 'password' ? false : undefined;
     } else {
       const data = userSnap.data();
       role = data.role as UserRole;
       status = data.status || (role === 'tailor' || role === 'seller' ? 'pending' : 'approved');
-      emailVerified = data.emailVerified;
+      docEmailVerified = data.emailVerified;
     }
 
     // Tailors / sellers only get in after an admin approves their documents.
@@ -60,9 +57,10 @@ export default function Login() {
       return;
     }
 
-    // Accounts created with email/password must confirm their 6-digit code first.
-    // Older accounts have no flag and stay verified.
-    if (emailVerified === false) {
+    // Email/password accounts must confirm the link Firebase Auth sent them.
+    // The flag comes from the Auth token (server-set) for password logins; Google leaves it to Google.
+    const mustVerify = provider === 'password' ? !authEmailVerified : docEmailVerified === false;
+    if (mustVerify) {
       navigate('/auth/verify-otp', { replace: true });
       return;
     }
@@ -83,7 +81,7 @@ export default function Login() {
     setLoading(true);
     try {
       const userCred = await signInWithEmailAndPassword(auth, email, password);
-      await handleRedirect(userCred.user.uid, userCred.user.email, null, 'password');
+      await handleRedirect(userCred.user.uid, userCred.user.email, null, 'password', userCred.user.emailVerified);
     } catch (err: any) {
       console.error(err);
       setError('Invalid email or password.');
@@ -99,7 +97,7 @@ export default function Login() {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
-      await handleRedirect(user.uid, user.email, user.displayName, 'google');
+      await handleRedirect(user.uid, user.email, user.displayName, 'google', user.emailVerified);
     } catch (err: any) {
       console.error(err);
       setError('Google login failed. Please try again.');
