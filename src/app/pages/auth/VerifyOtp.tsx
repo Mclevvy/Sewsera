@@ -2,13 +2,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Loader2, MailCheck } from 'lucide-react';
-import { signOut } from 'firebase/auth';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { sendEmailVerification, signOut } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '../../components/ui/input-otp';
-import { emailConfigured, sendOtpEmail } from '../../email';
-import { generateOtp, saveOtp, verifyOtp } from '../../otp';
 
 const C = { primary: '#C4623F', dark: '#1A2B3C', bg: '#F5F0E8' };
 const RESEND_SECONDS = 60;
@@ -21,13 +18,6 @@ interface Account {
   status: string;
 }
 
-const ERRORS: Record<string, string> = {
-  missing: 'No code found. Tap "Resend code".',
-  expired: 'That code expired. Tap "Resend code".',
-  invalid: 'Incorrect code. Try again.',
-  locked: 'Too many attempts. Tap "Resend code".',
-};
-
 const maskEmail = (email: string) => {
   const [name, domain] = email.split('@');
   return `${name.slice(0, 1)}***@${domain}`;
@@ -37,12 +27,22 @@ export default function VerifyOtp() {
   const navigate = useNavigate();
   const { setIsAuthenticated, setUserRole } = useApp();
   const [account, setAccount] = useState<Account | null>(null);
-  const [code, setCode] = useState('');
   const [sending, setSending] = useState(false);
-  const [verifying, setVerifying] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [cooldown, setCooldown] = useState(0);
+
+  const finish = async (acc: Account) => {
+    if (acc.role === 'customer' || acc.status === 'approved') {
+      setIsAuthenticated(true);
+      setUserRole(acc.role as any);
+      navigate(`/${acc.role}`, { replace: true });
+    } else {
+      await signOut(auth);
+      navigate('/auth/login', { replace: true });
+    }
+  };
 
   useEffect(() => {
     const current = auth.currentUser;
@@ -50,25 +50,33 @@ export default function VerifyOtp() {
       navigate('/auth/login', { replace: true });
       return;
     }
+    let cancelled = false;
     getDoc(doc(db, 'users', current.uid))
       .then(snap => {
+        if (cancelled) return;
         const data = snap.data() || {};
-        if (data.emailVerified !== false) {
-          navigate(`/${data.role || 'customer'}`, { replace: true });
-          return;
-        }
-        setAccount({
+        const acc: Account = {
           uid: current.uid,
           email: current.email || '',
           name: data.name || '',
           role: data.role || 'customer',
           status: data.status || 'approved',
-        });
+        };
+        // The Auth user's flag is set by Google's backend, not by the client.
+        if (current.emailVerified) {
+          finish(acc);
+          return;
+        }
+        setAccount(acc);
       })
-      .catch(error => {
-        console.error('Error loading account:', error);
-        setError('Could not load your account. Please sign in again.');
+      .catch(err => {
+        console.error('Error loading account:', err);
+        if (!cancelled) setError('Could not load your account. Please sign in again.');
       });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate]);
 
   useEffect(() => {
@@ -77,58 +85,52 @@ export default function VerifyOtp() {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
-  const sendCode = async (resend: boolean) => {
-    if (!account || sending) return;
+  const sendEmail = async (resend: boolean) => {
+    const current = auth.currentUser;
+    if (!account || !current || sending) return;
     setError('');
     setNotice('');
     setSending(true);
     try {
-      const otp = generateOtp();
-      await saveOtp(account.uid, otp);
-      await sendOtpEmail(account.email, account.name, otp);
-      setNotice(resend ? 'A new code was sent to your email.' : 'We sent a 6-digit code to your email.');
+      await sendEmailVerification(current);
+      setNotice(resend ? 'A new verification link was sent to your email.' : 'We sent a verification link to your email.');
       setCooldown(RESEND_SECONDS);
     } catch (err: any) {
-      setError(err?.message || 'Could not send the code. Please try again.');
+      if (err?.code === 'auth/too-many-requests') {
+        setNotice('Please wait a bit before requesting another email.');
+        setCooldown(RESEND_SECONDS);
+      } else {
+        console.error('Could not send verification email:', err);
+        setError('Could not send the verification email. Please try again.');
+      }
     } finally {
       setSending(false);
     }
   };
 
   useEffect(() => {
-    if (account) sendCode(false);
+    if (account) sendEmail(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account]);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!account) return;
-    if (code.length !== 6) {
-      setError('Enter the 6-digit code.');
-      return;
-    }
+  const checkVerified = async () => {
+    const current = auth.currentUser;
+    if (!account || !current) return;
     setError('');
-    setVerifying(true);
+    setNotice('');
+    setChecking(true);
     try {
-      const result = await verifyOtp(account.uid, code);
-      if (result !== 'ok') {
-        setError(ERRORS[result]);
-        setVerifying(false);
+      await current.reload();
+      if (current.emailVerified) {
+        await finish(account);
         return;
       }
-      await updateDoc(doc(db, 'users', account.uid), { emailVerified: true });
-      if (account.role === 'customer' || account.status === 'approved') {
-        setIsAuthenticated(true);
-        setUserRole(account.role as any);
-        navigate(`/${account.role}`, { replace: true });
-      } else {
-        await signOut(auth);
-        navigate('/auth/login', { replace: true });
-      }
+      setError("We haven't seen the verification yet. Open the link in your inbox, then try again.");
     } catch (err) {
-      console.error('Error verifying code:', err);
-      setError('Could not verify the code. Please try again.');
-      setVerifying(false);
+      console.error('Error checking verification:', err);
+      setError('Could not check your verification. Please try again.');
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -145,53 +147,37 @@ export default function VerifyOtp() {
 
         <h2 className="text-2xl mb-1" style={{ color: C.dark, fontFamily: "'Playfair Display', serif" }}>Verify Your Email</h2>
         <p className="text-sm text-gray-500 mb-7">
-          {account ? <>Enter the 6-digit code sent to <span className="text-gray-700">{maskEmail(account.email)}</span>.</> : 'Loading your account…'}
+          {account ? (
+            <>Check your inbox. We sent a verification link to <span className="text-gray-700">{maskEmail(account.email)}</span>. Open it, then continue below.</>
+          ) : (
+            'Loading your account…'
+          )}
         </p>
 
-        <form onSubmit={submit} className="space-y-5">
-          <InputOTP
-            maxLength={6}
-            value={code}
-            onChange={setCode}
-            inputMode="numeric"
-            pattern="[0-9]*"
-            containerClassName="justify-center"
-            disabled={!account || verifying}
-          >
-            <InputOTPGroup>
-              {[0, 1, 2, 3, 4, 5].map(i => (
-                <InputOTPSlot key={i} index={i} className="h-12 w-11 text-lg" />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
-
+        <div className="space-y-5">
           {notice && <p className="text-xs text-green-600 text-center">{notice}</p>}
           {error && <p className="text-xs text-red-500 text-center">{error}</p>}
-          {!emailConfigured && (
-            <p className="text-xs text-amber-600 text-center">
-              Email sending is not configured yet. Add the VITE_EMAILJS_* keys to .env.local.
-            </p>
-          )}
 
           <button
-            type="submit"
-            disabled={!account || verifying || code.length !== 6}
+            type="button"
+            onClick={checkVerified}
+            disabled={!account || checking || sending}
             className="w-full py-3.5 rounded-xl text-white text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-60"
             style={{ background: C.primary }}
           >
-            {verifying ? <><Loader2 size={16} className="animate-spin" /> Verifying…</> : 'Verify Code'}
+            {checking ? <><Loader2 size={16} className="animate-spin" /> Checking…</> : "I've verified my email"}
           </button>
 
           <button
             type="button"
-            onClick={() => sendCode(true)}
+            onClick={() => sendEmail(true)}
             disabled={!account || sending || cooldown > 0}
             className="w-full text-sm text-center disabled:text-gray-300 hover:underline"
             style={{ color: cooldown > 0 ? undefined : C.primary }}
           >
-            {sending ? 'Sending…' : cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+            {sending ? 'Sending…' : cooldown > 0 ? `Resend email in ${cooldown}s` : 'Resend email'}
           </button>
-        </form>
+        </div>
       </div>
     </div>
   );
