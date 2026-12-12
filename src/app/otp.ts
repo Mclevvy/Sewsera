@@ -8,7 +8,15 @@ const MAX_ATTEMPTS = 5;
 export type OtpResult = 'ok' | 'missing' | 'expired' | 'invalid' | 'locked';
 
 export function generateOtp() {
-  return String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+  // Rejection sampling: largest multiple of 900000 <= 2^32, so x % 900000 is unbiased.
+  const limit = Math.floor(0x100000000 / 900000) * 900000;
+  const buf = new Uint32Array(1);
+  let x = 0;
+  do {
+    crypto.getRandomValues(buf);
+    x = buf[0];
+  } while (x >= limit);
+  return String(100000 + (x % 900000));
 }
 
 async function hashOtp(uid: string, code: string) {

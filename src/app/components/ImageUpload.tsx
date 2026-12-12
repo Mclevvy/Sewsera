@@ -3,6 +3,7 @@ import React, { useState, useRef } from 'react';
 import { Camera, X, Loader2 } from 'lucide-react';
 import { storage } from '../firebase';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { safeImageSrc } from '../safe-url';
 
 interface ImageUploadProps {
   onUploadComplete: (url: string) => void;
@@ -96,7 +97,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
       />
       {preview ? (
         <div className={`relative ${aspectClass} rounded-xl overflow-hidden bg-gray-100`}>
-          <img src={preview} alt="Preview" className="w-full h-full object-cover" />
+          <img src={safeImageSrc(preview)} alt="Preview" className="w-full h-full object-cover" />
           {!uploading && (
             <button
               onClick={removeImage}
